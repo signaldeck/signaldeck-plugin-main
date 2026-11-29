@@ -19,3 +19,8 @@ def register(app, ctx=None) -> None:
         from .publishers import HttpPublisher, MqttPublisher
         ctx.publishers.register("http", HttpPublisher)
         ctx.publishers.register("mqtt", MqttPublisher)
+    if ctx is not None and getattr(ctx, "data_sources", None) is not None:
+        from .data_sources import HttpPollDataSource, HttpPushDataSource, MqttDataSource
+        ctx.data_sources.register("http_poll", HttpPollDataSource)
+        ctx.data_sources.register("http_push", HttpPushDataSource)
+        ctx.data_sources.register("mqtt", MqttDataSource)

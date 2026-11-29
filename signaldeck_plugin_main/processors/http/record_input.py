@@ -13,14 +13,14 @@ class RecordInput(PersistData, Processor):
         self._record_lock = RLock()
         self._mapping = []
         names = set()
-        for field in config["mapping"]:
+        for field in config.get("mapping", []):
             key = field["name"]
             if key in names:
                 raise ValueError(f"Duplicate mapping field: {key}")
             names.add(key)
             path = field["jsonPath"]
             self._mapping.append((field, None if path == "now" else parse(path)))
-        if not any(f["name"] == "date" and f.get("type") == "date" for f, _ in self._mapping):
+        if config.get("source", {}).get("input") != "record" and not any(f["name"] == "date" and f.get("type") == "date" for f, _ in self._mapping):
             raise ValueError("Mapping must define a date field of type date")
         for store in config.get("persist", []):
             if store.get("date_field", "date") != "date":
@@ -119,8 +119,42 @@ class RecordInput(PersistData, Processor):
         """Hook for accepted records (including those only kept in memory)."""
         pass
 
+    def get_record(self, *, stream=None):
+        with self._record_lock:
+            return super().get_record(stream=stream)
+
     def ingest(self, payload):
-        record = self.enrich_record(self.map_payload(payload))
+        return self.ingest_raw(payload)
+
+    def ingest_raw(self, payload, *, stream=None):
+        if stream is not None:
+            raise ValueError("Named streams are not supported by this processor")
+        return self._accept_record(self.enrich_record(self.map_payload(payload)))
+
+    def record_fields(self):
+        """Wire schema; subclasses may include derived fields."""
+        return self.config.get("record_fields", [
+            {k: v for k, v in field.items() if k != "jsonPath"}
+            for field, _ in self._mapping
+        ])
+
+    def ingest_record(self, payload, *, stream=None):
+        if stream is not None or not isinstance(payload, dict):
+            raise ValueError("Expected one record object")
+        fields = self.record_fields()
+        if not fields:
+            raise ValueError("Record input requires a field schema")
+        record = {}
+        for field in fields:
+            name = field["name"]
+            if name not in payload:
+                if field.get("required", True):
+                    raise ValueError(f"Missing record field: {name}")
+                continue
+            record[name] = self._convert(payload[name], field)
+        return self._accept_record(record)
+
+    def _accept_record(self, record):
         if not self.validate_record(record):
             return False
         with self._record_lock:

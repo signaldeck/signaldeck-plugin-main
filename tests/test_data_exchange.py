@@ -128,3 +128,21 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(client.publish.call_args.args[1]), {"power": 42})
             await publisher.shutdown()
             client.disconnect.assert_called_once()
+
+
+class RecordInputTests(unittest.TestCase):
+    def test_record_input_does_not_enrich_again(self):
+        class DerivedReceiver(HttpReceiver):
+            def enrich_record(self, record):
+                raise AssertionError("already processed")
+        cfg = config()
+        cfg["source"] = {"type": "http_poll", "input": "record"}
+        cfg["record_fields"] = [
+            {"name": "date", "type": "date"},
+            {"name": "power", "type": "float"},
+            {"name": "derived", "type": "float"},
+        ]
+        receiver = DerivedReceiver("remote", cfg, SimpleNamespace(date=DateProvider()), ValueProvider(), True)
+        self.assertTrue(receiver.ingest_record(dict(PAYLOAD, derived=85)))
+        self.assertEqual(receiver.get_record()["derived"], 85)
+        self.assertFalse(receiver.ingest_record(dict(PAYLOAD, derived=85)))
