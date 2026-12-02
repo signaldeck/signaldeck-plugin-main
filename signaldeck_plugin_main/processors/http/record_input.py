@@ -156,6 +156,7 @@ class RecordInput(PersistData, Processor):
 
     def _accept_record(self, record):
         if not self.validate_record(record):
+            self.logger.debug("Processor %s ignored invalid or empty record", self.name)
             return False
         with self._record_lock:
             if self.config.get("ignore_old_records", True) and self.currVal:
@@ -164,7 +165,9 @@ class RecordInput(PersistData, Processor):
                     if previous.tzinfo is None:
                         previous = previous.replace(tzinfo=ZoneInfo(self.config.get("timezone", "Europe/Berlin")))
                     if record["date"].astimezone(timezone.utc) <= previous.astimezone(timezone.utc):
+                        self.logger.debug("Processor %s ignored duplicate or older record: %s (current %s)", self.name, record["date"], previous)
                         return False
             self.save_data(record)
             self.on_record_saved(record)
+            self.logger.info("Processor %s accepted record: date=%s fields=%d", self.name, record["date"], len(record) - 1)
         return True
